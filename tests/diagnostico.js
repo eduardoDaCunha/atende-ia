@@ -34,7 +34,7 @@ function fetchFalso(regras){
     chamadas.push({url:String(url),method:init.method||'GET',headers:init.headers||{}});
     for(const [padrao,resposta] of regras) if(padrao.test(String(url))){
       if(resposta instanceof Error) throw resposta;
-      return new Response(JSON.stringify(resposta.corpo||{}),{status:resposta.status});
+      return new Response(resposta.texto ?? JSON.stringify(resposta.corpo||{}),{status:resposta.status});
     }
     throw new Error('ECONNREFUSED');
   };
@@ -68,6 +68,15 @@ function fetchFalso(regras){
     // Produção não mostra a versão no /api/status: campo ausente não é "outra versão".
     r=await coletarDiagnostico({env:{},fetch:fetchFalso([[/api\/status/,{status:200,corpo:{ai:false,local:false}}]])});
     assert.equal(achar(r,'servidor.disponibilidade').estado,'ok','Sem versão na resposta: ok');
+    // Outro programa na porta: corpo que não é JSON, {} ou lista não contam como o Atende.IA.
+    for(const [resposta,rotulo] of [[{status:200,texto:'<html>outro programa</html>'},'corpo não JSON'],[{status:200,corpo:{}},'{}'],
+      [{status:200,texto:'[]'},'lista'],[{status:200,texto:'null'},'null'],[{status:200,corpo:{ai:false,local:true}},'local:true sem versão']]){
+      r=await coletarDiagnostico({env:{},fetch:fetchFalso([[/api\/status/,resposta]])});
+      assert.equal(achar(r,'servidor.disponibilidade').estado,'aviso',`200 com ${rotulo}: aviso`);
+      assert.match(achar(r,'servidor.disponibilidade').detalhe,/não parece ser o Atende\.IA/,`${rotulo}: texto do aviso`);
+    }
+    r=await coletarDiagnostico({env:{},fetch:fetchFalso([[/api\/status/,{status:200,corpo:{version:'9.9.9'}}]])});
+    assert.match(achar(r,'servidor.disponibilidade').detalhe,/outra versão \(9\.9\.9\)/,'Versão diferente: texto de hoje');
     assert.equal(VERSAO,require(path.join(root,'package.json')).version,'Versão vem do package.json');
 
     // 3. Tudo configurado, sem testar conexões: configurado, mas "não testada", e nada vaza.

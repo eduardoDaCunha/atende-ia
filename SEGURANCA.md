@@ -19,6 +19,8 @@ Estas proteções não garantem resistência a DDoS nem ausência de vulnerabili
 
 Os contadores ficam na memória e reiniciam com o processo. Estas cotas não se aplicam ao servidor separado do webhook WhatsApp e não constituem orçamento de consumo da IA.
 
+Limite conhecido: uma sessão já aberta ainda pode reiniciar a configuração pendente da verificação em duas etapas (só atrapalha a ativação em andamento; não ativa nada sem a senha atual).
+
 ## Próximas etapas antes de operação comercial
 
 - [ ] Proteção de borda: proxy/CDN com limitação de tráfego e mitigação DDoS; origem inacessível diretamente.
