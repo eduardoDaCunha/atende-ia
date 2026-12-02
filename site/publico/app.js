@@ -22,6 +22,8 @@ function connectChat({ card, welcome, endpoint, contato }) {
   let history = [];
   let busy = false;
   let requestId = 0;
+  /* Respostas desde o último botão de contato: sem pedido do visitante, no máximo um botão a cada 3 respostas. */
+  let respostasSemBotao = 3;
   let activeController = null;
 
   function bubble(text, who) {
@@ -48,7 +50,9 @@ function connectChat({ card, welcome, endpoint, contato }) {
   function mostrarBotaoContato(mensagem, resposta, bolha) {
     if (!contato) return;
     const pedido = contato === 'resposta-ou-pedido' && visitantePedeContato(mensagem);
-    if (!pedido && !respostaCitaEquipe(resposta)) return;
+    respostasSemBotao++;
+    if (!pedido && (!respostaCitaEquipe(resposta) || respostasSemBotao < 3)) return;
+    respostasSemBotao = 0;
     const botao = document.createElement('button');
     botao.type = 'button';
     botao.className = 'chat-contato';
@@ -66,6 +70,7 @@ function connectChat({ card, welcome, endpoint, contato }) {
     activeController = null;
     setBusy(false);
     history = [];
+    respostasSemBotao = 3;
     chat.replaceChildren();
     bubble(welcome, 'agent');
     messageInput.value = '';
