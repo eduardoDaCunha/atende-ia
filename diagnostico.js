@@ -55,10 +55,15 @@ async function servidor(env, opcoes, fetchFn) {
       const r = await consultar(fetchFn, `http://${LOCAL}:${porta}/api/status`, { headers:{ Accept:'application/json' } });
       const corpo = await r.json().catch(() => null);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      // Em produção o /api/status não mostra a versão: campo ausente não é "outra versão".
-      const mesma = corpo?.version === undefined || corpo?.version === VERSAO;
+      // Em produção o /api/status responde {ai, local:false}, sem a versão: só esse formato
+      // vale como "ok" sem versão. Corpo que não é objeto JSON, {} ou outro programa: aviso.
+      const ehObjeto = corpo !== null && typeof corpo === 'object' && !Array.isArray(corpo);
+      const semVersao = ehObjeto && corpo.version === undefined;
+      const mesma = ehObjeto && (corpo.version === VERSAO || (semVersao && corpo.local === false));
       itens.push(item('servidor.disponibilidade','servidor','Disponibilidade',mesma ? 'ok' : 'aviso',{configurado:true,conexao:'testada_ok',
-        detalhe: mesma ? `Respondendo em ${LOCAL}:${porta}.` : `Respondendo em ${LOCAL}:${porta}, mas com outra versão (${texto(String(corpo?.version||'desconhecida')).slice(0,20)}).`}));
+        detalhe: mesma ? `Respondendo em ${LOCAL}:${porta}.`
+          : (!ehObjeto || semVersao) ? `Algo respondeu em ${LOCAL}:${porta}, mas não parece ser o Atende.IA.`
+          : `Respondendo em ${LOCAL}:${porta}, mas com outra versão (${texto(String(corpo.version||'desconhecida')).slice(0,20)}).`}));
     } catch {
       itens.push(item('servidor.disponibilidade','servidor','Disponibilidade','falha',{configurado:true,conexao:'testada_falha',
         detalhe:`Nada respondeu em ${LOCAL}:${porta}. O servidor está desligado ou usa outra porta.`}));

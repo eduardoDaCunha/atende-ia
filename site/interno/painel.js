@@ -84,7 +84,7 @@ async function api(path,method='GET',payload=null){
   if(method!=='GET'&&session?.csrf)opts.headers['X-CSRF-Token']=session.csrf;
   const resp=await fetch(path,opts);let data;
   try{data=await resp.json();}catch{throw Error('Resposta inválida do servidor.');}
-  if(!resp.ok)throw Object.assign(Error(data.error||'Erro na solicitação.'),{status:resp.status,mfa:data.mfa===true});
+  if(!resp.ok)throw Object.assign(Error(data.error||'Erro na solicita\u00e7\u00e3o.'),{status:resp.status,mfa:data.mfa===true,motivo:typeof data.motivo==='string'?data.motivo:''});
   return data;
 }
 // Ativação da verificação em duas etapas (admin, quando obrigatória).
@@ -98,13 +98,20 @@ async function startMfaSetup(){
   }catch(err){feedback('#notice',err.message);}
   if(form.dataset.ready)return;form.dataset.ready='1';
   form.addEventListener('submit',async e=>{
-    e.preventDefault();const btn=form.querySelector('button[type="submit"]');btn.disabled=true;
+    e.preventDefault();const btn=form.querySelector('button[type="submit"]');btn.disabled=true;let encerrada=false;
     try{const r=await api('/api/auth/mfa/ativar','POST',fieldData(form));hidePasswords();location.replace(linkFor(r.user.role));}
     catch(err){
       hidePasswords();form.reset();
-      // 429 e sessão encerrada: texto do servidor (varia conforme o que travou). Outro 401: senha atual errada.
-      feedback('#notice',err.status===401&&err.message!=='Sessão encerrada. Entre novamente.'?'Senha atual incorreta.':err.message);
-    }finally{btn.disabled=false;}
+      if(err.motivo==='sessao'){
+        // Sessao caiu (401 de sessao ou 429 que derruba as sessoes): avisa e volta ao login em 2,5 s ou no primeiro clique.
+        encerrada=true;show(form,false);session=null;feedback('#notice',err.message);
+        const voltar=()=>location.replace('/acesso');
+        setTimeout(voltar,2500);document.addEventListener('click',voltar,{once:true});
+        return;
+      }
+      // Outro 401: senha atual errada. 429 sem motivo e 400: texto do servidor.
+      feedback('#notice',err.status===401?'Senha atual incorreta.':err.message);
+    }finally{if(!encerrada)btn.disabled=false;}
   });
   $('#mfa-back').addEventListener('click',async()=>{try{await api('/api/auth/logout','POST',{});}finally{session=null;location.replace('/acesso');}});
 }

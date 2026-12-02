@@ -43,7 +43,7 @@ async function tetoDaIA() {
   await fs.writeFile(path.join(data, 'usuarios.json'), JSON.stringify([{ id: crypto.randomUUID(), username: 'admin.teste', name: 'Admin', role: 'admin', companyId: null, active: true, mustChangePassword: false, createdAt: new Date().toISOString(), ...auth.hashPassword(senha) },
     { id: crypto.randomUUID(), username: 'atend.teste', name: 'Atendente', role: 'atendimento', companyId: null, active: true, mustChangePassword: false, createdAt: new Date().toISOString(), ...auth.hashPassword(senha) },
     // Admins sem MFA para os casos de bloqueio na ativação (não atrapalham o fluxo principal).
-    ...['admin.dois', 'admin.tres', 'admin.quatro'].map(username => ({ id: crypto.randomUUID(), username, name: username, role: 'admin', companyId: null, active: true, mustChangePassword: false, createdAt: new Date().toISOString(), ...auth.hashPassword(senha) }))]));
+    ...['admin.dois', 'admin.tres', 'admin.quatro', 'admin.cinco', 'admin.seis'].map(username => ({ id: crypto.randomUUID(), username, name: username, role: 'admin', companyId: null, active: true, mustChangePassword: false, createdAt: new Date().toISOString(), ...auth.hashPassword(senha) }))]));
   const port = 39000 + Math.floor(Math.random() * 900), origin = `http://127.0.0.1:${port}`;
   const env = { ...process.env, ATENDE_DATA_DIR: data, PORT: String(port), GEMINI_API_KEY: '', TAILSCALE_HOST: '', ATENDE_MFA_ADMIN: '1', ATENDE_PROXY_CONFIAVEL: '1' };
   for (const k of Object.keys(env)) if (k.startsWith('WHATSAPP_')) delete env[k];
@@ -80,7 +80,9 @@ async function tetoDaIA() {
     assert.equal((await semSenha.json()).error, 'Senha atual incorreta.');
     assert.equal((await pedir('/api/auth/mfa/ativar', 'POST', { codigo: codigoAgora(), senhaAtual: 'errada' })).status, 401, 'Senha errada: 401');
     assert.equal((await (await pedir('/api/auth/me')).json()).user.mfaEnabled, false, 'Sem a senha certa, o MFA não fica ativo');
-    assert.equal((await pedir('/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: '000000' === codigoAgora() ? '111111' : '000000' })).status, 400, 'Código errado não ativa');
+    const codigoErrado = await pedir('/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: '000000' === codigoAgora() ? '111111' : '000000' });
+    assert.equal(codigoErrado.status, 400, 'Código errado não ativa');
+    assert.equal((await codigoErrado.json()).motivo, undefined, 'Um 400 comum não traz motivo');
     // Mesmo segredo pendente de antes dos erros: o código dele ainda vale.
     const ativou = await pedir('/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: codigoAgora() });
     assert.equal(ativou.status, 200);
@@ -111,7 +113,9 @@ async function tetoDaIA() {
     assert.equal(reuso.status, 401, 'O mesmo código não serve duas vezes');
     // Troca de senha (sessão do login acima): senha atual errada tem limite por conta e derruba a sessão.
     for (let i = 1; i <= 4; i++) assert.equal((await pedir('/api/auth/change-password', 'POST', { currentPassword: 'errada-' + i, newPassword: 'Outra-Senha-Ficticia-2026!' })).status, 401, 'Senha atual errada: 401');
-    assert.equal((await pedir('/api/auth/change-password', 'POST', { currentPassword: 'errada-5', newPassword: 'Outra-Senha-Ficticia-2026!' })).status, 429, '5ª senha atual errada: 429');
+    const travaTroca = await pedir('/api/auth/change-password', 'POST', { currentPassword: 'errada-5', newPassword: 'Outra-Senha-Ficticia-2026!' });
+    assert.equal(travaTroca.status, 429, '5ª senha atual errada: 429');
+    assert.equal((await travaTroca.json()).motivo, 'sessao', 'Trava da troca de senha: motivo sessao');
     assert.equal((await (await pedir('/api/auth/me')).json()).user, null, 'Depois do limite, a sessão foi encerrada');
     // Código do MFA: limite por conta mesmo trocando de IP. O reuso acima já contou 1 erro.
     const errado = () => { const n = Math.floor(Date.now() / 30000), validos = [-1, 0, 1].map(d => auth.totp(segredo, n + d)); return ['111111', '222222', '333333', '444444'].find(c => !validos.includes(c)); };
@@ -132,13 +136,17 @@ async function tetoDaIA() {
     cookie = ''; csrf = '';
     assert.equal(await loginAtend(), 200, 'A senha original continua valendo');
     // Ativação do MFA com outros admins: sessão própria por chamada, sem mexer no cookie/csrf acima.
-    const sessao = async username => { const r = await fetch(origin + '/api/auth/login', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: senha }) }); const b = await r.json(); assert.equal(r.status, 200, 'Entra ' + username); return { cookie: r.headers.get('set-cookie').split(';')[0], csrf: b.csrf, mfaRequired: b.user.mfaRequired }; };
-    const com = async (sess, rota, metodo = 'GET', corpo) => { const r = await fetch(origin + rota, { method: metodo, headers: { Cookie: sess.cookie, Origin: origin, 'X-CSRF-Token': sess.csrf, 'Content-Type': 'application/json' }, body: corpo && JSON.stringify(corpo) }); let b = null; try { b = await r.json(); } catch {} return { status: r.status, b }; };
+    // ip opcional: outro visitante atrás do proxy, para os casos novos não somarem no limite de 100 POST por minuto.
+    const xff = ip => (ip ? { 'X-Forwarded-For': ip } : {});
+    const sessao = async (username, ip) => { const r = await fetch(origin + '/api/auth/login', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', ...xff(ip) }, body: JSON.stringify({ username, password: senha }) }); const b = await r.json(); assert.equal(r.status, 200, 'Entra ' + username); return { cookie: r.headers.get('set-cookie').split(';')[0], csrf: b.csrf, mfaRequired: b.user.mfaRequired, ip }; };
+    const com = async (sess, rota, metodo = 'GET', corpo) => { const r = await fetch(origin + rota, { method: metodo, headers: { Cookie: sess.cookie, Origin: origin, 'X-CSRF-Token': sess.csrf, 'Content-Type': 'application/json', ...xff(sess.ip) }, body: corpo && JSON.stringify(corpo) }); let b = null; try { b = await r.json(); } catch {} return { status: r.status, b }; };
     const segredoDe = async sess => (await com(sess, '/api/auth/mfa/iniciar', 'POST', {})).b.segredo.replace(/\s/g, '');
     // 5 senhas erradas na ativação: 429 e todas as sessões caem; o MFA não fica ativo.
     const d1 = await sessao('admin.dois'), d2 = await sessao('admin.dois'), sd = await segredoDe(d1);
     for (let i = 1; i <= 4; i++) assert.equal((await com(d1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: 'errada-' + i, codigo: auth.totp(sd, Math.floor(Date.now() / 30000)) })).status, 401, 'Senha errada na ativação ' + i);
-    assert.equal((await com(d1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: 'errada-5', codigo: auth.totp(sd, Math.floor(Date.now() / 30000)) })).status, 429, '5ª senha errada na ativação: 429');
+    const travaAtivar = await com(d1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: 'errada-5', codigo: auth.totp(sd, Math.floor(Date.now() / 30000)) });
+    assert.equal(travaAtivar.status, 429, '5ª senha errada na ativação: 429');
+    assert.equal(travaAtivar.b.motivo, 'sessao', 'Trava da senha na ativação: motivo sessao');
     assert.equal((await com(d1, '/api/auth/me')).b.user, null, 'Sessão atual encerrada');
     assert.equal((await com(d2, '/api/auth/me')).b.user, null, 'Outra sessão também encerrada');
     assert.equal((await sessao('admin.dois')).mfaRequired, true, 'MFA continua desativado');
@@ -155,6 +163,32 @@ async function tetoDaIA() {
     for (let i = 1; i <= 4; i++) assert.equal((await com(q1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: erradoQ() })).status, 400, 'Código errado na ativação ' + i);
     assert.equal((await com(q1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: erradoQ() })).status, 400, '5º código errado: 400 e trava');
     assert.equal((await com(q1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: auth.totp(sq, Math.floor(Date.now() / 30000)) })).status, 429, 'Travado: código certo também recebe 429');
+    // Em paralelo, senha certa e códigos errados: no máximo 5 respostas 400, o resto 429, e o MFA não fica ativo.
+    const c1 = await sessao('admin.cinco', '203.0.113.5'), sc = await segredoDe(c1);
+    const erradoC = () => { const n = Math.floor(Date.now() / 30000), validos = [-1, 0, 1].map(d => auth.totp(sc, n + d)); return ['111111', '222222', '333333', '444444'].find(c => !validos.includes(c)); };
+    const loteCodigos = await Promise.all(Array.from({ length: 12 }, () => com(c1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: erradoC() })));
+    assert.ok(loteCodigos.every(r => r.status !== 200), 'Nenhuma ativação no lote de códigos');
+    assert.ok(loteCodigos.filter(r => r.status === 400).length <= 5, 'No máximo 5 respostas 400 no lote de códigos');
+    assert.ok(loteCodigos.every(r => r.status === 400 || r.status === 429), 'O resto do lote de códigos é 429');
+    assert.ok(loteCodigos.some(r => r.status === 429), 'A trava aparece no lote de códigos');
+    assert.equal((await com(c1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: auth.totp(sc, Math.floor(Date.now() / 30000)) })).status, 429, 'Depois do lote, o código certo também recebe 429');
+    assert.equal((await sessao('admin.cinco', '203.0.113.5')).mfaRequired, true, 'MFA continua desativado depois do lote de códigos');
+    // A trava mfa-ativar não alcança o login: outra conta ativa e entra com MFA, e o desbloqueio do admin libera a ativação.
+    const s6 = await sessao('admin.seis', '203.0.113.6'), ss = await segredoDe(s6);
+    assert.equal((await com(s6, '/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: auth.totp(ss, Math.floor(Date.now() / 30000)) })).status, 200, 'Outra conta ativa o MFA');
+    const login6 = async codigo => { const r = await fetch(origin + '/api/auth/login', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', ...xff('203.0.113.6') }, body: JSON.stringify({ username: 'admin.seis', password: senha, ...(codigo ? { codigo } : {}) }) }); const b = await r.json(); return { status: r.status, b, cookie: r.headers.get('set-cookie')?.split(';')[0] }; };
+    let l6 = await login6();
+    assert.equal(l6.status, 401); assert.equal(l6.b.mfa, true, 'Login com MFA de outra conta pede o código');
+    l6 = await login6(auth.totp(ss, Math.floor(Date.now() / 30000) + 1));
+    assert.equal(l6.status, 200, 'Login com MFA de outra conta funciona com a ativação de admin.cinco travada');
+    const adm6 = { cookie: l6.cookie, csrf: l6.b.csrf, ip: '203.0.113.6' };
+    const desbloqueio = await com(adm6, '/api/admin/security/unlock', 'POST', { username: 'admin.cinco', confirmed: true });
+    assert.equal(desbloqueio.status, 200); assert.equal(desbloqueio.b.unlocked, true, 'Desbloqueio pelo admin remove a trava da ativação');
+    assert.equal((await com(c1, '/api/auth/mfa/ativar', 'POST', { senhaAtual: senha, codigo: auth.totp(sc, Math.floor(Date.now() / 30000)) })).status, 200, 'Depois do desbloqueio, a ativação passa');
+    // Sem sessão, rota autenticada: 401 com o texto de sempre e motivo sessao.
+    const semSessao = await fetch(origin + '/api/auth/logout', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', ...xff('203.0.113.7') }, body: '{}' });
+    assert.equal(semSessao.status, 401, 'POST autenticado sem sessão: 401');
+    assert.deepEqual(await semSessao.json(), { error: 'Sessão encerrada. Entre novamente.', motivo: 'sessao' }, 'Sem sessão: motivo sessao');
     console.log('OK: verificação em duas etapas (obrigatória para admin, ativação com senha atual e limites de senha e de código, login com código, sem reuso, limite de códigos por conta, segredo protegido), limite na troca de senha e teto diário da IA.');
   } finally { server.kill(); await wait(200); await fs.rm(base, { recursive: true, force: true }).catch(() => {}); }
 })().catch(err => { console.error('FALHA NO TESTE:', err); process.exitCode = 1; });

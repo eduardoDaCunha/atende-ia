@@ -141,11 +141,15 @@ function securityHeaders(res) {
 function json(res, status, data) { res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}); res.end(JSON.stringify(data)); }
 // Erros em navegação HTML não devem ser tratados como arquivos JSON pelo Safari.
 // As APIs continuam respondendo em JSON para que o JavaScript processe falhas.
-function errorResponse(req, res, status, message) {
+// Erro de sessão caída ou encerrada: a tela reconhece pelo motivo, não pelo texto.
+// Lista fechada: nenhum outro valor de motivo sai na resposta.
+const badSessao = (status, message) => Object.assign(bad(status, message), { motivo: 'sessao' });
+const MOTIVOS = new Set(['sessao']);
+function errorResponse(req, res, status, message, motivo) {
   const navigation = (req.method === 'GET' || req.method === 'HEAD')
     && /(?:^|,)\s*text\/html(?:[;,]|$)/i.test(String(req.headers.accept || ''))
     && !String(req.url || '').startsWith('/api/');
-  if (!navigation) return json(res, status, {error:message});
+  if (!navigation) return json(res, status, {error:message, ...(MOTIVOS.has(motivo) ? {motivo} : {})});
   const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Acesso indisponível | Atende.IA</title></head><body><main><h1>Acesso indisponível</h1><p>${escapeHtml(message)}</p><p>Confirme o endereço autorizado e a configuração do servidor.</p></main></body></html>`;
   res.writeHead(status, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex'});
@@ -696,7 +700,7 @@ const server=http.createServer(async (req,res)=>{
     }
 
     // Rotas de escrita autenticadas: CSRF e regra de função obrigatórios.
-    if (!s) throw bad(401,'Sessão encerrada. Entre novamente.');
+    if (!s) throw badSessao(401,'Sessão encerrada. Entre novamente.');
     csrf(req,s);
     if(pathname==='/api/auth/logout') { await auth.clearSession(req,res);await audit('logout',s.user.username);return json(res,200,{ok:true}); }
     // Verificação em duas etapas: iniciar gera um segredo pendente; ativar confirma com um código válido.
@@ -728,7 +732,7 @@ const server=http.createServer(async (req,res)=>{
           securityAlerts.record('login_limit');
           await auth.revokeUser(s.user.id);await auth.clearSession(req,res);
           await audit('senha_atual_bloqueio',s.user.username,'Limite de 5 senhas atuais incorretas ao ativar a verificação em duas etapas; sessões encerradas');
-          throw bad(429,'Muitas tentativas incorretas. Por segurança, sua sessão foi encerrada.');
+          throw badSessao(429,'Muitas tentativas incorretas. Por segurança, sua sessão foi encerrada.');
         }
         await audit('senha_atual_incorreta',s.user.username,'Senha atual incorreta ao ativar a verificação em duas etapas');
         throw bad(401,'Senha atual incorreta.');
@@ -772,7 +776,7 @@ const server=http.createServer(async (req,res)=>{
           securityAlerts.record('login_limit');
           await auth.revokeUser(s.user.id);await auth.clearSession(req,res);
           await audit('senha_atual_bloqueio',s.user.username,'Limite de 5 senhas atuais incorretas; sessões encerradas');
-          throw bad(429,'Muitas tentativas incorretas. Por segurança, sua sessão foi encerrada.');
+          throw badSessao(429,'Muitas tentativas incorretas. Por segurança, sua sessão foi encerrada.');
         }
         await audit('senha_atual_incorreta',s.user.username,'Senha atual incorreta na troca de senha');
         throw bad(401,'Senha atual incorreta.');
@@ -992,7 +996,7 @@ const server=http.createServer(async (req,res)=>{
     throw bad(404,'Rota não encontrada.');
   } catch(err) {
     if(!err.status) console.error('Erro interno:',process.env.ATENDE_DEPURAR==='1'?err.stack:err.message);
-    if (!res.headersSent) errorResponse(req,res,err.status||500,err.status?err.message:'Erro interno. Consulte o terminal.');
+    if (!res.headersSent) errorResponse(req,res,err.status||500,err.status?err.message:'Erro interno. Consulte o terminal.',err.status?err.motivo:undefined);
     else res.end();
   }
 });

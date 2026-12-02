@@ -217,12 +217,6 @@ function connectTabs() {
 /* Inicialização */
 connectContact();
 connectTabs();
-fetch('/api/status')
-  .then(response => response.ok ? response.json() : null)
-  .then(status => {
-    if (status?.version) document.querySelectorAll('[data-version]').forEach(node => { node.textContent = status.version; });
-  })
-  .catch(() => { /* A versão escrita na página continua valendo. */ });
 connectChat({
   card: document.querySelector('#agente'),
   endpoint: '/api/chat',
