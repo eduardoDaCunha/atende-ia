@@ -13,8 +13,9 @@ const {spawn}=require('node:child_process');
 const {pathToFileURL}=require('node:url');
 const root=path.resolve(__dirname,'..');
 const sha=t=>crypto.createHash('sha256').update(t).digest('hex');
-// Hash do prompt do WhatsApp sem dados da empresa, tirado do código anterior a esta mudança: não pode mudar.
-const HASH_PROMPT_WHATSAPP='be1841f0cf7f4472545960b8873dfc5510b6e8e21c6fda7f42a85c580403ab30';
+// Hash do prompt do WhatsApp sem dados da empresa (versão da Atena, com o bloco de estilo): os dados da
+// empresa não podem alterá-lo. Mudança intencional no prompt exige recalcular este hash.
+const HASH_PROMPT_WHATSAPP='b32bda41aedd09574e4649e2af3725c2e5d4b011711648fbc6191d97ba507f14';
 const c={name:'Empresa Fictícia A',assistantName:'Assistente Fictício',services:['serviço um','serviço dois'],serviceArea:'Cidade Fictícia',policy:'Regras fictícias.',contact:'contato fictício',welcome:''};
 const DADOS={horario:'segunda a sexta, das 7h às 19h (horário fictício A)',endereco:'Rua Fictícia A, 10, Cidade Fictícia',
   servicos:[{nome:'Limpeza fictícia',preco:'R$ 100'},{nome:'Revisão fictícia',preco:'R$ 250'}],
