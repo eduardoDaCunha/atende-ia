@@ -1,7 +1,20 @@
 'use strict';
 
-/* Conversa: cada chat da página tem o próprio histórico e o próprio endereço de resposta. */
-function connectChat({ card, welcome, endpoint }) {
+/* Botão "Falar com a equipe" sob a resposta: comparação sem maiúsculas, acentos nem aspas. */
+function normalizar(texto) {
+  return String(texto || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+const PEDIDO_CONTATO = /\b(falar com alguem|falar com (a|uma) equipe|atendentes?|humanos?|pessoas?|vendedor(a|es)?|orcamentos?)\b/;
+function respostaCitaEquipe(resposta) {
+  return normalizar(resposta).includes('falar com a equipe');
+}
+function visitantePedeContato(mensagem) {
+  return PEDIDO_CONTATO.test(normalizar(mensagem));
+}
+
+/* Conversa: cada chat da página tem o próprio histórico e o próprio endereço de resposta.
+   contato: 'resposta-ou-pedido', 'resposta' ou ausente (sem botão de contato nas respostas). */
+function connectChat({ card, welcome, endpoint, contato }) {
   const chat = card.querySelector('.chat-history');
   const form = card.querySelector('.chat-input');
   const messageInput = form.querySelector('input');
@@ -31,6 +44,17 @@ function connectChat({ card, welcome, endpoint }) {
     label.textContent = 'Preparando resposta';
     node.append(dots, label);
     return node;
+  }
+  function mostrarBotaoContato(mensagem, resposta, bolha) {
+    if (!contato) return;
+    const pedido = contato === 'resposta-ou-pedido' && visitantePedeContato(mensagem);
+    if (!pedido && !respostaCitaEquipe(resposta)) return;
+    const botao = document.createElement('button');
+    botao.type = 'button';
+    botao.className = 'chat-contato';
+    botao.dataset.chatContato = '';
+    botao.textContent = 'Falar com a equipe';
+    bolha.after(botao);
   }
   function setBusy(value) {
     busy = value;
@@ -66,6 +90,7 @@ function connectChat({ card, welcome, endpoint }) {
       if (!response.ok) throw new Error(result.error || 'Tente novamente em instantes.');
       if (myRequest !== requestId) return;
       loading.textContent = result.answer;
+      mostrarBotaoContato(message, result.answer, loading);
       history.push({ role: 'user', text: message }, { role: 'assistant', text: result.answer });
       history = history.slice(-8);
     } catch (error) {
@@ -90,15 +115,24 @@ function connectChat({ card, welcome, endpoint }) {
   });
   card.querySelectorAll('[data-msg]').forEach(button => button.addEventListener('click', () => ask(button.dataset.msg)));
   card.querySelector('[data-restart]').addEventListener('click', reset);
+  /* Delegação: os botões de contato nascem depois da carga e somem no reset. */
+  chat.addEventListener('click', event => {
+    if (event.target.closest('[data-chat-contato]')) abrirContato();
+  });
   reset();
 }
 
 /* Contato com a equipe */
+function abrirContato() {
+  const dialog = document.querySelector('#commercial-dialog');
+  if (dialog && !dialog.open) dialog.showModal();
+}
+
 function connectContact() {
   const dialog = document.querySelector('#commercial-dialog');
   const contactForm = document.querySelector('#commercial-form');
   const feedback = document.querySelector('#commercial-feedback');
-  document.querySelectorAll('[data-open-contact]').forEach(button => button.addEventListener('click', () => dialog.showModal()));
+  document.querySelectorAll('[data-open-contact]').forEach(button => button.addEventListener('click', abrirContato));
   document.querySelector('#close-commercial').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
   /* Com o cartão de agradecimento na tela, o primeiro Esc fecha só o cartão; sem cartão, o Esc funciona como antes. */
@@ -220,10 +254,12 @@ connectTabs();
 connectChat({
   card: document.querySelector('#agente'),
   endpoint: '/api/chat',
+  contato: 'resposta-ou-pedido',
   welcome: 'Olá! Sou o agente virtual da Atende.IA. Pergunte como funciona, o que dá para automatizar ou se serve para a sua empresa. Se quiser, conte o seu ramo.'
 });
 connectChat({
   card: document.querySelector('#experimente-chat'),
   endpoint: '/api/chat-demo',
+  contato: 'resposta',
   welcome: 'Olá! Sou o agente virtual da Clínica Exemplo, uma clínica de demonstração. Pergunte sobre horários, serviços, endereço ou como pedir uma consulta.'
 });

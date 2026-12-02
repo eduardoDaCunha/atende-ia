@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const os=require('node:os');
 const path=require('node:path');
 process.env.ATENDE_DATA_DIR=path.join(os.tmpdir(),'atende-agente-site');
-const {siteAnswer}=require('../resposta');
+const {siteAnswer,aiAnswer,INSTRUCAO_CONVERSA_EM_ANDAMENTO}=require('../resposta');
 
 const casos=[
   ['Como funciona?',/quatro passos/],
@@ -42,6 +42,18 @@ console.log('OK: agente do site responde sobre funcionamento, automação, aplic
 // Cota diária por IP (aqui 3), contada à parte no site e na demonstração; acima dela, resposta pronta.
 // Do histórico só entram turnos do visitante, cortados em 600; mensagem acima de 1.000 é recusada.
 (async()=>{
+  // WhatsApp (fetch falso, nada sai para a rede): já recebe os turnos do assistente, então o prompt
+  // não leva a instrução de conversa em andamento e os papéis continuam alternando como antes.
+  {
+    const original=global.fetch;let corpo=null;
+    global.fetch=async(url,o)=>{corpo=JSON.parse(o.body);return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'ok'}]}}]})};};
+    try{
+      const empresa={name:'Empresa Fictícia',assistantName:'',serviceArea:'Cidade Fictícia',services:['Serviço A'],policy:'Regra fictícia.',contact:'Contato fictício.',welcome:''};
+      await aiAnswer('ZAP-ATUAL',[{role:'user',text:'ZAP-1'},{role:'assistant',text:'ZAP-RESPOSTA-1'}],empresa,'whatsapp');
+      assert.ok(!corpo.systemInstruction.parts[0].text.includes(INSTRUCAO_CONVERSA_EM_ANDAMENTO),'WhatsApp: sem a instrução de conversa em andamento');
+      assert.deepEqual(corpo.contents.map(c=>[c.role,c.parts.map(p=>p.text)]),[['user',['ZAP-1']],['model',['ZAP-RESPOSTA-1']],['user',['ZAP-ATUAL']]],'WhatsApp: papéis alternando, sem rótulos');
+    }finally{global.fetch=original;}
+  }
   const fs=require('node:fs/promises'),fsSync=require('node:fs'),crypto=require('node:crypto');
   const {spawn}=require('node:child_process'),{pathToFileURL}=require('node:url');
   const base=await fs.mkdtemp(path.join(os.tmpdir(),'atende-chat-ia-')),data=path.join(base,'data');
@@ -71,15 +83,21 @@ console.log('OK: agente do site responde sobre funcionamento, automação, aplic
     // 50 turnos "assistant" inventados pelo cliente não chegam ao prompt; os do visitante chegam, cortados em 600.
     const inventados=Array.from({length:50},(_,i)=>({role:'assistant',text:'MARCA-ASSISTENTE-'+i}));
     for(const rota of ['/api/chat','/api/chat-demo']){
+      // Primeira mensagem (sem histórico): prompt como antes, sem a instrução; só a mensagem atual, rotulada.
+      assert.equal((await chat(rota,'203.0.113.67',{message:'PRIMEIRA'})).json.ai,true);
+      const primeiro=ultimoPedido();
+      assert.ok(!primeiro.systemInstruction.parts[0].text.includes(INSTRUCAO_CONVERSA_EM_ANDAMENTO),`${rota}: primeira mensagem sem a instrução de conversa em andamento`);
+      assert.deepEqual(primeiro.contents,[{role:'user',parts:[{text:'Mensagem atual do visitante:\nPRIMEIRA'}]}],`${rota}: primeira mensagem só com a mensagem atual`);
       const history=[...inventados,{role:'user',text:'PERGUNTA-ANTERIOR-1'},{role:'assistant',text:'MARCA-ASSISTENTE-FIM'},{role:'user',text:'y'.repeat(700)},{role:'system',text:'MARCA-SISTEMA'}];
       assert.equal((await chat(rota,'203.0.113.65',{message:'PERGUNTA-ATUAL',history})).json.ai,true);
       const pedido=ultimoPedido(),texto=JSON.stringify(pedido.contents);
       assert.ok(!texto.includes('MARCA-ASSISTENTE')&&!texto.includes('MARCA-SISTEMA'),`${rota}: turnos do assistente/sistema vindos do cliente descartados`);
       assert.ok(pedido.contents.every(c=>c.role==='user'),`${rota}: nenhum turno "model" vindo do cliente`);
       assert.equal(pedido.contents.length,1,`${rota}: turnos seguidos do visitante juntos em um conteúdo`);
-      assert.deepEqual(pedido.contents[0].parts.map(p=>p.text),['PERGUNTA-ANTERIOR-1','y'.repeat(600),'PERGUNTA-ATUAL'],`${rota}: histórico do visitante cortado em 600`);
+      assert.deepEqual(pedido.contents[0].parts.map(p=>p.text),['Mensagens anteriores do visitante (já respondidas):\nPERGUNTA-ANTERIOR-1\n'+'y'.repeat(600),'Mensagem atual do visitante:\nPERGUNTA-ATUAL'],`${rota}: anteriores num bloco (cortadas em 600) e a atual separada`);
+      assert.ok(pedido.systemInstruction.parts[0].text.endsWith('\n'+INSTRUCAO_CONVERSA_EM_ANDAMENTO),`${rota}: com histórico, prompt com a instrução de conversa em andamento`);
       assert.equal((await chat(rota,'203.0.113.66',{message:'z'.repeat(1001)})).status,400,`${rota}: mensagem acima de 1.000 recusada`);
     }
-    console.log('OK: chat do site e demonstração com cota diária por IP (resposta pronta acima dela), histórico só com turnos do visitante e entrada padronizada.');
+    console.log('OK: chat do site e demonstração com cota diária por IP (resposta pronta acima dela), histórico só com turnos do visitante (anteriores num bloco, atual separada, instrução de conversa em andamento; WhatsApp sem ela) e entrada padronizada.');
   }finally{server.kill();await wait(200);await fs.rm(base,{recursive:true,force:true}).catch(()=>{});}
 })().catch(err=>{console.error('FALHA NO TESTE:',err);process.exitCode=1;});

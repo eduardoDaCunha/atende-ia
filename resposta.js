@@ -7,7 +7,7 @@ const path = require('node:path');
 const { ROOT, DATA } = require('./store');
 
 const AI_ENABLED = Boolean(process.env.GEMINI_API_KEY);
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const bad = (status, message) => Object.assign(new Error(message), { status });
 const str = (value, max=255) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 // cfg: configuração vinda da camada de dados. Sem ela, usa o arquivo (dados locais ou o exemplo do projeto).
@@ -202,21 +202,41 @@ function reservarIA(channel) {
   usoIA.total++; if (doSite) usoIA.site++; if (daDemo) usoIA.demo++;
 }
 function usoDaIA() { return { dia: usoIA.dia || hojeBrasil(), total: usoIA.total, site: usoIA.site, demo: usoIA.demo, limiteDia: LIMITE_DIA, limiteSiteDia: LIMITE_SITE_DIA, limiteDemoDia: LIMITE_DEMO_DIA }; }
+// Site e demonstração recebem só os turnos do visitante (B2): sem esta instrução, o modelo não vê
+// as próprias respostas e trata toda mensagem como a primeira (apresenta-se e responde tudo de novo).
+const INSTRUCAO_CONVERSA_EM_ANDAMENTO = 'A conversa já está em andamento. Não cumprimente, não se apresente e não repita quem você é. As mensagens anteriores do visitante são apenas contexto e já foram respondidas: responda só à mensagem atual, de forma direta e cordial.';
+const ROTULO_ANTERIORES = 'Mensagens anteriores do visitante (já respondidas):';
+const ROTULO_ATUAL = 'Mensagem atual do visitante:';
 // dadosEmpresa: só o canal WhatsApp usa (os outros canais ignoram).
 async function aiAnswer(message, history, c, channel='site', dadosEmpresa=null) {
   reservarIA(channel);
-  // Turnos seguidos do mesmo papel viram um só conteúdo com várias partes (o site manda só turnos
-  // do visitante); assim o pedido ao Gemini sempre alterna os papéis. O WhatsApp já alterna.
+  const recentes=history.slice(-8);
   const contents=[];
-  for (const [role,text] of [...history.slice(-8).map(h=>[h.role==='assistant'?'model':'user',str(h.text,600)]),['user',message]]) {
-    const ultimo=contents[contents.length-1];
-    if (ultimo && ultimo.role===role) ultimo.parts.push({text}); else contents.push({role,parts:[{text}]});
+  let sistema=systemPrompt(c,channel,channel==='whatsapp'?dadosEmpresa:null);
+  if (channel==='whatsapp') {
+    // O WhatsApp manda turnos do visitante e do assistente; turnos seguidos do mesmo papel viram
+    // um só conteúdo, para o pedido ao Gemini sempre alternar os papéis.
+    for (const [role,text] of [...recentes.map(h=>[h.role==='assistant'?'model':'user',str(h.text,600)]),['user',message]]) {
+      const ultimo=contents[contents.length-1];
+      if (ultimo && ultimo.role===role) ultimo.parts.push({text}); else contents.push({role,parts:[{text}]});
+    }
+  } else {
+    // Site e demonstração: um só conteúdo do visitante, com as mensagens anteriores num bloco e a
+    // atual separada. Turnos do assistente vindos do navegador nunca entram (o servidor já descarta).
+    const anteriores=recentes.filter(h=>h&&h.role==='user').map(h=>str(h.text,600)).filter(Boolean);
+    const parts=[];
+    if (anteriores.length) {
+      sistema+=`\n${INSTRUCAO_CONVERSA_EM_ANDAMENTO}`;
+      parts.push({text:`${ROTULO_ANTERIORES}\n${anteriores.join('\n')}`});
+    }
+    parts.push({text:`${ROTULO_ATUAL}\n${message}`});
+    contents.push({role:'user',parts});
   }
   const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),15_000);
   try {
     const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`,{
       method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},
-      body:JSON.stringify({systemInstruction:{parts:[{text:systemPrompt(c,channel,channel==='whatsapp'?dadosEmpresa:null)}]},contents,generationConfig:{maxOutputTokens:650}}),signal:controller.signal
+      body:JSON.stringify({systemInstruction:{parts:[{text:sistema}]},contents,generationConfig:{maxOutputTokens:650}}),signal:controller.signal
     });
     if (!response.ok) { console.error('Gemini status',response.status); throw bad(503,'IA temporariamente indisponível.'); }
     const value=await response.json();
@@ -225,4 +245,4 @@ async function aiAnswer(message, history, c, channel='site', dadosEmpresa=null) 
     return channel==='demo' ? comLembreteDemo(answer) : answer.slice(0,MAX_RESPOSTA);
   } finally { clearTimeout(timer); }
 }
-module.exports = { LEMBRETE_DEMO, comLembreteDemo, usoDaIA, AI_ENABLED, MODEL, bad, str, company, normalize, demoAnswer, siteAnswer, demonstracaoAnswer, aiAnswer };
+module.exports = { INSTRUCAO_CONVERSA_EM_ANDAMENTO, LEMBRETE_DEMO, comLembreteDemo, usoDaIA, AI_ENABLED, MODEL, bad, str, company, normalize, demoAnswer, siteAnswer, demonstracaoAnswer, aiAnswer };

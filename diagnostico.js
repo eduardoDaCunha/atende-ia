@@ -83,7 +83,7 @@ async function servidor(env, opcoes, fetchFn) {
 
 // ---------- IA ----------
 async function ia(env, opcoes, fetchFn) {
-  const chave = texto(env.GEMINI_API_KEY), modelo = texto(env.GEMINI_MODEL) || 'gemini-2.5-flash';
+  const chave = texto(env.GEMINI_API_KEY), modelo = texto(env.GEMINI_MODEL) || 'gemini-3.5-flash-lite';
   if (!chave) return [item('ia.modo','ia','Inteligência artificial','info',{configurado:false,
     detalhe:'Modo demonstração: respostas programadas, sem custo. Defina GEMINI_API_KEY para usar a IA.'})];
   const formato = chave.length >= 20 && !/\s/.test(chave);
