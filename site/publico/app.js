@@ -255,7 +255,7 @@ connectChat({
   card: document.querySelector('#agente'),
   endpoint: '/api/chat',
   contato: 'resposta-ou-pedido',
-  welcome: 'Olá! Sou o agente virtual da Atende.IA. Pergunte como funciona, o que dá para automatizar ou se serve para a sua empresa. Se quiser, conte o seu ramo.'
+  welcome: 'Oi! Eu sou a Atena, assistente virtual da Atende.IA. Me conta um pouco sobre o seu negócio: em que ramo você trabalha?'
 });
 connectChat({
   card: document.querySelector('#experimente-chat'),
