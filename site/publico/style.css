@@ -592,6 +592,25 @@ h3 {
 .message.agent { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); }
 .message.visitor { align-self: flex-end; background: var(--surface-2); }
 
+/* Botão pequeno "Falar com a equipe" logo abaixo da resposta do agente. */
+.chat-contato {
+  align-self: flex-start;
+  min-height: 36px;
+  margin-top: -6px;
+  padding: 4px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.chat-contato:hover { opacity: 0.86; }
+
 .typing { display: inline-flex; gap: 5px; padding-block: 6px; }
 .typing i { width: 5px; height: 5px; border-radius: 1px; background: var(--text-2); }
 @media (prefers-reduced-motion: no-preference) {
