@@ -1,4 +1,15 @@
 'use strict';
+/* Animações da página inicial: marca o <html> já no <head>, para o topo não piscar. Só em "/".
+   ?anim=0 e "reduzir movimento" desligam tudo; ?sem=passos,brilho desliga efeitos da lista fixa. */
+(() => {
+  if (location.pathname !== '/' && location.pathname !== '/index.html') return;
+  const params = new URLSearchParams(location.search);
+  if (params.get('anim') === '0' || !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const raiz = document.documentElement.classList;
+  raiz.add('anim');
+  (params.get('sem') || '').split(',').map(nome => nome.trim())
+    .forEach(nome => { if (['reveal', 'passos', 'digitar', 'micro', 'brilho'].includes(nome)) raiz.add(`sem-${nome}`); });
+})();
 /* Tema claro ou escuro em todas as páginas. Carrega no <head>, sem defer, para a tela não piscar.
    Sem escolha salva, segue o tema do sistema. */
 (() => {

@@ -1,7 +1,7 @@
 /* Atende.IA | site público
    1. Tokens  2. Base  3. Layout  4. Tipografia  5. Botões  6. Cabeçalho e rodapé
    7. Hero  8. Console do produto  9. Cartões, fluxo e tabela  10. Dúvidas e fechamento
-   11. Chat  12. Campos e diálogos  13. Páginas legais  14. Responsivo
+   11. Chat  12. Campos e diálogos  13. Páginas legais  14. Responsivo  15. Animações
 
    Contraste WCAG. Sobre o fundo #0a0a0b: texto 18,1:1, apoio 8,2:1, borda de campo 3,8:1.
    Sobre a faixa #121214: texto 17,2:1, apoio 7,7:1. Texto do CTA sobre o accent: 16:1.
@@ -54,6 +54,16 @@
   --radius: 6px;
   --cell: 72px;
   --header: 64px;
+
+  /* Animações (seção 15): curva de saída suave, tempos curtos, uma vez só. */
+  --ease-saida: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t-entrada: 600ms;
+  --t-passo: 500ms;
+  --t-linha: 200ms;
+  --t-micro: 180ms;
+  --desloc: 12px;
+  --sombra-micro: 0 6px 16px -6px rgb(0 0 0 / 0.55);
+  --brilho: rgb(207 245 106 / 0.12);
 }
 
 :root[data-theme="light"] {
@@ -71,6 +81,8 @@
   --on-accent: #ffffff;
   --console-bg: #fafafa;
   --backdrop: rgb(0 0 0 / 0.5);
+  --sombra-micro: 0 6px 16px -6px rgb(15 15 16 / 0.18);
+  --brilho: rgb(63 107 0 / 0.07);
 }
 
 /* 2. Base */
@@ -806,3 +818,132 @@ dialog::backdrop { background: var(--backdrop); }
 }
 /* Campo isca dos pedidos de contato: fora da tela para pessoas, visível para robôs. */
 .campo-isca{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+
+/* 15. Animações (só na página inicial)
+   Tudo depende de html.anim, marcada pelo tema.js em "/" (nunca com ?anim=0 nem com "reduzir movimento").
+   Sem a classe, sem JavaScript ou com erro no script, a página fica parada e completa.
+   Cada efeito desliga sozinho com uma classe no <html> (ou ?sem=nome na URL):
+   sem-reveal (entradas), sem-passos (Como funciona), sem-digitar (chat do topo), sem-micro (hover e foco),
+   sem-brilho (fundo do título). Entradas usam animation em transform; hover usa a propriedade translate,
+   para as duas coisas não disputarem o mesmo transform. Só opacity e transform se movem. */
+@keyframes subir {
+  from { opacity: 0; transform: translateY(var(--desloc)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes surgir { from { opacity: 0; } to { opacity: 1; } }
+@keyframes linha-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes linha-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes brilho {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(8%, 6%, 0) scale(1.06); }
+}
+
+/* 15.1 Entrada das seções: o app.js marca .rv e, ao entrar na tela, .visivel (rv-1 a rv-4 = sequência). */
+html.anim:not(.sem-reveal) .rv:not(.visivel) { opacity: 0; }
+html.anim:not(.sem-reveal) .rv.visivel { animation: subir var(--t-entrada) var(--ease-saida) both; }
+html.anim:not(.sem-reveal) .rv.rv-1 { animation-delay: 80ms; }
+html.anim:not(.sem-reveal) .rv.rv-2 { animation-delay: 160ms; }
+html.anim:not(.sem-reveal) .rv.rv-3 { animation-delay: 240ms; }
+html.anim:not(.sem-reveal) .rv.rv-4 { animation-delay: 320ms; }
+
+/* Topo: entra já na carga, sem esperar rolagem. */
+html.anim:not(.sem-reveal) .hero-copy > *,
+html.anim:not(.sem-reveal) .hero .chat-card { animation: subir var(--t-entrada) var(--ease-saida) both; }
+html.anim:not(.sem-reveal) .hero-copy > :nth-child(2) { animation-delay: 80ms; }
+html.anim:not(.sem-reveal) .hero-copy > :nth-child(3) { animation-delay: 160ms; }
+html.anim:not(.sem-reveal) .hero .chat-card { animation-delay: 200ms; }
+
+/* 15.2 Como funciona: o app.js marca .flow.acesa; cada passo entra e uma linha fina se desenha ligando
+   as etapas (horizontal no topo de cada passo; vertical à esquerda no celular). */
+html.anim:not(.sem-passos) .flow li { position: relative; }
+html.anim:not(.sem-passos) .flow:not(.acesa) li > * { opacity: 0; }
+html.anim:not(.sem-passos) .flow.acesa li > * { animation: subir var(--t-passo) var(--ease-saida) both; }
+html.anim:not(.sem-passos) .flow li::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  right: 0;
+  height: 1px;
+  background: var(--accent);
+  opacity: 0.7;
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+html.anim:not(.sem-passos) .flow.acesa li::before { animation: linha-x var(--t-linha) linear both; }
+html.anim:not(.sem-passos) .flow li:nth-child(2) > *,
+html.anim:not(.sem-passos) .flow li:nth-child(2)::before { animation-delay: 200ms; }
+html.anim:not(.sem-passos) .flow li:nth-child(3) > *,
+html.anim:not(.sem-passos) .flow li:nth-child(3)::before { animation-delay: 400ms; }
+html.anim:not(.sem-passos) .flow li:nth-child(4) > *,
+html.anim:not(.sem-passos) .flow li:nth-child(4)::before { animation-delay: 600ms; }
+@media (max-width: 640px) {
+  html.anim:not(.sem-passos) .flow li::before {
+    right: auto;
+    bottom: 0;
+    width: 1px;
+    height: auto;
+    transform: scaleY(0);
+    transform-origin: center top;
+  }
+  html.anim:not(.sem-passos) .flow.acesa li::before { animation-name: linha-y; }
+}
+
+/* 15.3 Chat do topo: pontinhos por um instante, depois as boas-vindas com fade (o app.js controla).
+   Durante os pontinhos, o texto fica só escondido da tela: o leitor de tela recebe a mensagem. */
+.message.digitando .msg-texto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+html.anim:not(.sem-digitar) .message.surgindo { animation: surgir 300ms var(--ease-saida) both; }
+
+/* 15.4 Microinterações: botões sobem 1 px com sombra leve; cartões só reforçam a borda. */
+html.anim:not(.sem-micro) :is(.btn, .icon-btn, .chat-contato, .console-tabs button) {
+  transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease,
+    translate var(--t-micro) var(--ease-saida), box-shadow var(--t-micro) var(--ease-saida);
+}
+html.anim:not(.sem-micro) :is(.btn:not(:disabled), .icon-btn, .chat-contato, .console-tabs button):is(:hover, :focus-visible) {
+  translate: 0 -1px;
+  box-shadow: var(--sombra-micro);
+}
+html.anim:not(.sem-micro) :is(.btn, .icon-btn, .chat-contato, .console-tabs button):active { translate: none; box-shadow: none; }
+html.anim:not(.sem-micro) :is(.card, .cta-calculadora) { transition: border-color var(--t-micro) var(--ease-saida); }
+html.anim:not(.sem-micro) :is(.card, .cta-calculadora):is(:hover, :focus-within) { border-color: var(--field); }
+
+/* 15.5 Brilho de fundo atrás do título: cor da marca bem translúcida, ciclo lento de 24 s. */
+html.anim:not(.sem-brilho) .hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  overflow: clip;
+}
+html.anim:not(.sem-brilho) .hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -15%;
+  left: -10%;
+  width: 70%;
+  height: 120%;
+  background: radial-gradient(closest-side, var(--brilho), transparent);
+  pointer-events: none;
+  animation: brilho 24s ease-in-out infinite alternate;
+}
+
+/* Reduzir movimento (mesmo se mudar com a página aberta) e impressão: tudo parado e visível. */
+@media (prefers-reduced-motion: reduce) {
+  html.anim .rv, html.anim .hero-copy > *, html.anim .hero .chat-card,
+  html.anim .flow li > *, html.anim .message.surgindo { opacity: 1 !important; animation: none !important; transform: none !important; }
+  html.anim .flow li::before, html.anim .hero::before { display: none; }
+  html.anim :is(.btn, .icon-btn, .chat-contato, .console-tabs button) { translate: none !important; transition-property: opacity, background-color, border-color; }
+}
+@media print {
+  html.anim .rv, html.anim .hero-copy > *, html.anim .hero .chat-card,
+  html.anim .flow li > *, html.anim .message.surgindo { opacity: 1 !important; animation: none !important; transform: none !important; }
+  html.anim .flow li::before, html.anim .hero::before { display: none; }
+}
