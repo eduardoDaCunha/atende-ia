@@ -12,9 +12,19 @@ function visitantePedeContato(mensagem) {
   return PEDIDO_CONTATO.test(normalizar(mensagem));
 }
 
+/* Animações: a classe "anim" no <html> vem do tema.js (só na página inicial, respeitando ?anim=0 e
+   "reduzir movimento"); "sem-<nome>" desliga um efeito. Sem a classe, a página fica sem animação. */
+const raizAnim = document.documentElement.classList;
+function animando(efeito) {
+  return raizAnim.contains('anim') && !raizAnim.contains(`sem-${efeito}`)
+    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+const DIGITACAO_MS = 800;
+
 /* Conversa: cada chat da página tem o próprio histórico e o próprio endereço de resposta.
-   contato: 'resposta-ou-pedido', 'resposta' ou ausente (sem botão de contato nas respostas). */
-function connectChat({ card, welcome, endpoint, contato }) {
+   contato: 'resposta-ou-pedido', 'resposta' ou ausente (sem botão de contato nas respostas).
+   digitarAoAbrir: na carga, mostra os pontinhos por um instante antes das boas-vindas (uma vez só). */
+function connectChat({ card, welcome, endpoint, contato, digitarAoAbrir = false }) {
   const chat = card.querySelector('.chat-history');
   const form = card.querySelector('.chat-input');
   const messageInput = form.querySelector('input');
@@ -25,6 +35,7 @@ function connectChat({ card, welcome, endpoint, contato }) {
   /* Respostas desde o último botão de contato: sem pedido do visitante, no máximo um botão a cada 3 respostas. */
   let respostasSemBotao = 3;
   let activeController = null;
+  let terminarDigitacao = () => {};
 
   function bubble(text, who) {
     const node = document.createElement('div');
@@ -35,12 +46,37 @@ function connectChat({ card, welcome, endpoint, contato }) {
     chat.scrollTop = chat.scrollHeight;
     return node;
   }
-  function loadingBubble() {
-    const node = bubble('', 'agent');
+  function pontinhos() {
     const dots = document.createElement('span');
     dots.className = 'typing';
     dots.setAttribute('aria-hidden', 'true');
     for (let i = 0; i < 3; i++) dots.append(document.createElement('i'));
+    return dots;
+  }
+  /* Boas-vindas. Com digitação, o texto já está na bolha desde o início (só escondido da tela, o leitor
+     de tela recebe igual); os pontinhos saem depois de DIGITACAO_MS ou na hora, se o visitante interagir. */
+  function boasVindas(digitar) {
+    if (!digitar) { bubble(welcome, 'agent'); return; }
+    const node = bubble('', 'agent');
+    const texto = document.createElement('span');
+    texto.className = 'msg-texto';
+    texto.textContent = welcome;
+    const dots = pontinhos();
+    node.classList.add('digitando');
+    node.append(texto, dots);
+    function terminar(comFade) {
+      clearTimeout(timer);
+      terminarDigitacao = () => {};
+      dots.remove();
+      node.classList.remove('digitando');
+      if (comFade) node.classList.add('surgindo');
+    }
+    const timer = setTimeout(() => terminar(true), DIGITACAO_MS);
+    terminarDigitacao = () => terminar(false);
+  }
+  function loadingBubble() {
+    const node = bubble('', 'agent');
+    const dots = pontinhos();
     const label = document.createElement('span');
     label.className = 'sr-only';
     label.textContent = 'Preparando resposta';
@@ -64,7 +100,8 @@ function connectChat({ card, welcome, endpoint, contato }) {
     busy = value;
     sendButton.disabled = value;
   }
-  function reset() {
+  function reset(digitar = false) {
+    terminarDigitacao();
     requestId++;
     activeController?.abort();
     activeController = null;
@@ -72,10 +109,11 @@ function connectChat({ card, welcome, endpoint, contato }) {
     history = [];
     respostasSemBotao = 3;
     chat.replaceChildren();
-    bubble(welcome, 'agent');
+    boasVindas(digitar);
     messageInput.value = '';
   }
   async function ask(text, keepFocus = false) {
+    terminarDigitacao();
     const message = text.trim();
     if (!message || busy) return;
     const myRequest = ++requestId;
@@ -119,12 +157,42 @@ function connectChat({ card, welcome, endpoint, contato }) {
     ask(message, true);
   });
   card.querySelectorAll('[data-msg]').forEach(button => button.addEventListener('click', () => ask(button.dataset.msg)));
-  card.querySelector('[data-restart]').addEventListener('click', reset);
+  card.querySelector('[data-restart]').addEventListener('click', () => reset());
   /* Delegação: os botões de contato nascem depois da carga e somem no reset. */
   chat.addEventListener('click', event => {
     if (event.target.closest('[data-chat-contato]')) abrirContato();
   });
-  reset();
+  /* Clicou, digitou ou focou no chat durante a digitação: a mensagem aparece na hora. */
+  ['pointerdown', 'keydown', 'focusin'].forEach(tipo => card.addEventListener(tipo, () => terminarDigitacao()));
+  reset(digitarAoAbrir && animando('digitar'));
+}
+
+/* Entrada das seções ao rolar e "Como funciona" em sequência. Uma vez só por elemento.
+   Itens que entram juntos na tela recebem rv-1 a rv-4 (atraso curto em sequência, no CSS). */
+const ALVOS_REVEAL = [
+  '.console', '.console-notes > div', '#servicos .section-head', '.cards > .card', '#como-funciona .section-head',
+  '#experimente .col-5 > *', '#experimente-chat', '.cta-calculadora', '#para-empresas .col-5 > *', '.matrix-wrap',
+  '.matrix-note', '#faq-title', '.faq details', '.closing-grid > *'
+].join(', ');
+
+function connectAnimacoes() {
+  const reveal = animando('reveal');
+  const passos = animando('passos');
+  if (!reveal && !passos) return;
+  const observador = new IntersectionObserver(entradas => {
+    let ordem = 0;
+    entradas.forEach(entrada => {
+      if (!entrada.isIntersecting) return;
+      const alvo = entrada.target;
+      observador.unobserve(alvo);
+      if (alvo.classList.contains('flow')) { alvo.classList.add('acesa'); return; }
+      if (ordem > 0) alvo.classList.add(`rv-${Math.min(ordem, 4)}`);
+      ordem++;
+      alvo.classList.add('visivel');
+    });
+  }, { threshold: 0.15, rootMargin: '0px 0px -8% 0px' });
+  if (reveal) document.querySelectorAll(ALVOS_REVEAL).forEach(alvo => { alvo.classList.add('rv'); observador.observe(alvo); });
+  if (passos) document.querySelectorAll('.flow').forEach(lista => observador.observe(lista));
 }
 
 /* Contato com a equipe */
@@ -256,10 +324,12 @@ function connectTabs() {
 /* Inicialização */
 connectContact();
 connectTabs();
+connectAnimacoes();
 connectChat({
   card: document.querySelector('#agente'),
   endpoint: '/api/chat',
   contato: 'resposta-ou-pedido',
+  digitarAoAbrir: true,
   welcome: 'Oi, tudo bem? Qual é o ramo da sua empresa? E, hoje, o que mais tem tomado o seu tempo?'
 });
 connectChat({
