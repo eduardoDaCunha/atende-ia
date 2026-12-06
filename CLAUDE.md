@@ -13,6 +13,7 @@ Atendimento com IA: site público (`site/publico`) e painel interno com perfis a
 - `dados/`: camada de dados única (ver `dados/LEIA-ME.md`). Motor JSON (local) ou PostgreSQL (produção, com RLS). Rotas e módulos acessam dados SÓ por ela. Mudança de esquema = novo arquivo em `dados/esquema/`.
 - `implantacao/`: Dockerfile, compose, Caddy, backup e `PASSO-A-PASSO.md` para a VM de produção.
 - `resposta.js`: respostas do agente (Gemini ou demonstração) para os canais `site` e `whatsapp`; só lê dados.
+- `alertas.js`: alertas de segurança (Telegram com `SECURITY_TELEGRAM_ENABLED=1` e o alerta do WhatsApp); sensor de varredura só na memória, só alerta. Mudou? Rode todos os testes.
 - `whatsapp.js`: webhook da WhatsApp Cloud API (servidor HTTP próprio, porta 3012, só `/webhook/whatsapp`); não grava arquivos.
 - `conversas.js`: conversas do WhatsApp em `conversas-whatsapp.json`, modo robô/humano e janela de 24 h. Usa o `store.js`, cuja fila de gravação vale só dentro de um processo: por isso o webhook roda dentro do `server.js`, nunca em processo separado.
 - `store.js` repete a troca do arquivo por alguns milissegundos em EPERM/EBUSY: no Windows, ler e gravar ao mesmo tempo falha por um instante.

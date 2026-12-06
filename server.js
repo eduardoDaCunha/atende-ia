@@ -25,7 +25,8 @@ const ferramentas = require('./catalogo').criarCatalogo({dentroDoServidor:true})
 const contextoFerramenta = s => ({usuario:s?.user||null, origem:'painel', auditar:(acao,ator,detalhe)=>audit(acao,ator,detalhe)});
 // null quando o WhatsApp não foi configurado; configuração pela metade impede a partida.
 const WPP = whatsapp.loadConfig(process.env);
-const securityAlerts=whatsapp.createSecurityAlerts(WPP);
+// Alertas de segurança: Telegram (SECURITY_TELEGRAM_ENABLED=1) e/ou o WhatsApp já existente; ver alertas.js.
+const securityAlerts=require('./alertas').criarAlertasSeguranca({whatsapp:whatsapp.createSecurityAlerts(WPP)});
 
 // Configuração do agente: empresaId null = site público da Atende.IA.
 async function configAgente(empresaId=null){ return company(await D.configuracoes.obter(empresaId)); }
@@ -145,6 +146,8 @@ function json(res, status, data) { res.writeHead(status, {'Content-Type':'applic
 // Lista fechada: nenhum outro valor de motivo sai na resposta.
 const badSessao = (status, message) => Object.assign(bad(status, message), { motivo: 'sessao' });
 const MOTIVOS = new Set(['sessao']);
+// 404 de rota inexistente (não de recurso): conta para o sensor de varredura no catch. Resposta igual.
+const badRota = () => Object.assign(bad(404, 'Rota não encontrada.'), { rotaInexistente: true });
 function errorResponse(req, res, status, message, motivo) {
   const navigation = (req.method === 'GET' || req.method === 'HEAD')
     && /(?:^|,)\s*text\/html(?:[;,]|$)/i.test(String(req.headers.accept || ''))
@@ -205,11 +208,11 @@ function devolverVagaLogin(ip) { devolver(`${ip}:login-min`);devolver(`${ip}:log
 // Falha de senha: detecta password spraying por endereço e alerta (sem bloquear) com muitas falhas no total.
 async function registrarFalhaDeSenha(ip, username) {
   if(auth.falhaDeSenha(ip,username)) {
-    securityAlerts.record('login_limit');
+    securityAlerts.record('ip_spraying');
     await audit('login_bloqueio_ip','(sistema)','Falhas de senha em vários usuários a partir do mesmo endereço; login desse endereço bloqueado por 15 minutos');
   }
   if(!throttle('global:login-falhas',LOGIN_FALHAS_ALERTA,15*60_000,rateGlobal) && throttle('global:login-falhas-alerta',1,15*60_000,rateGlobal)) {
-    securityAlerts.record('login_limit');
+    securityAlerts.record('falhas_login');
     console.error(`Login: mais de ${LOGIN_FALHAS_ALERTA} falhas no sistema em 15 minutos (alerta; nada foi bloqueado).`);
   }
 }
@@ -383,10 +386,11 @@ const server=http.createServer(async (req,res)=>{
   const release=()=>{if(admitted){admitted=false;activeRequests--;}};
   res.once('finish',release);
   res.once('close',release);
+  let peer=null; // visitante, também usado no catch pelo sensor de varredura
   try {
     // Aplicar ANTES de autenticar, ler arquivos, interpretar JSON ou chamar IA.
     // Atrás do Caddy local (ATENDE_PROXY_CONFIAVEL=1), o IP vem do X-Forwarded-For; sem isso, do par TCP.
-    const peer=visitante(req);
+    peer=visitante(req);
     const cat=categoria(req.method,String(req.url||'').split('?')[0]);
     // Limites por IP primeiro: o que um IP já tem barrado não desconta da cota global de todos.
     if(!throttle(`${peer}:requests`,600)) {
@@ -399,7 +403,7 @@ const server=http.createServer(async (req,res)=>{
     if(cat==='login') {
       const porMinuto=throttle(`${peer}:login-min`,LOGIN_IP_MINUTO);
       if(!porMinuto || !throttle(`${peer}:login`,LOGIN_IP_15MIN,15*60_000)) {
-        securityAlerts.record('login_limit');
+        securityAlerts.record('login_limite');
         res.setHeader('Retry-After',porMinuto?'900':'60');throw bad(429,'Muitas tentativas de acesso.');
       }
     }
@@ -585,7 +589,7 @@ const server=http.createServer(async (req,res)=>{
         return json(res,200,{version:VERSAO,mode:SITE_ORIGIN?'Publicado em '+SITE_ORIGIN:'LOCAL — não publicar',users:users.length,requests:total,sessions:MOTOR==='json'?'somente na memória':'no banco de dados',database:saude.descricao,ai:AI_ENABLED,iaHoje:(u=>`${u.total} de ${u.limiteDia} chamadas (site: ${u.site} de ${u.limiteSiteDia}; demonstração: ${u.demo} de ${u.limiteDemoDia})`)(usoDaIA()),verificacaoDuasEtapas:auth.MFA_ADMIN?'obrigatória para administradores':'opcional (ATENDE_MFA_ADMIN=1 para exigir)'});
       }
     }
-    if (req.method!=='POST' && req.method!=='PUT') throw bad(404,'Rota não encontrada.');
+    if (req.method!=='POST' && req.method!=='PUT') throw badRota();
     if (!ALLOWED_ORIGINS.has(req.headers.origin)) throw bad(403,'Origem não permitida.');
     if (!String(req.headers['content-type']||'').toLowerCase().startsWith('application/json')) throw bad(415,'Envie JSON.');
     if (!throttle(`${visitante(req)}:all`,100)) throw bad(429,'Muitas solicitações.');
@@ -598,11 +602,11 @@ const server=http.createServer(async (req,res)=>{
       // Endereço que errou a senha de muitos usuários diferentes: sem login por 15 min, nem com a senha certa.
       // Não grava tentativa nem auditoria a cada pedido barrado (o acionamento já foi auditado).
       if (auth.ipBloqueadoNoLogin(ipLogin)) {
-        securityAlerts.record('login_limit');
+        securityAlerts.record('tentativa_barrada');
         res.setHeader('Retry-After','900');throw bad(429,'Muitas tentativas de acesso. Tente novamente mais tarde.');
       }
       if (auth.locked(username,ipLogin)) {
-        securityAlerts.record('login_limit');
+        securityAlerts.record('tentativa_barrada');
         await logLoginAttempt(username,'bloqueado','Conta temporariamente bloqueada por tentativas incorretas');
         await audit('login_bloqueado',username,'Tentativa durante bloqueio temporário');
         throw bad(429,'Muitas tentativas para esta conta. Tente novamente mais tarde.');
@@ -611,7 +615,7 @@ const server=http.createServer(async (req,res)=>{
       if(atraso) {
         // Acima do limite, recusa na hora em vez de esperar (não acumula conexões presas).
         if(loginsAtrasados>=MAX_LOGINS_ATRASADOS) {
-          securityAlerts.record('login_limit');
+          securityAlerts.record('login_limite');
           res.setHeader('Retry-After','60');throw bad(429,'Muitas tentativas de acesso. Aguarde um minuto.');
         }
         loginsAtrasados++;
@@ -629,6 +633,8 @@ const server=http.createServer(async (req,res)=>{
         auth.fail(username,ipLogin);
         await registrarFalhaDeSenha(ipLogin,username);
         const justLocked=auth.locked(username,ipLogin);
+        // Acionamento da trava usuário + IP (as tentativas seguintes contam como tentativa_barrada).
+        if(justLocked) securityAlerts.record('conta_trava',{admin:user?.role==='admin'});
         await logLoginAttempt(username,'falha',justLocked?'Limite de 5 tentativas incorretas atingido':'Usuário inexistente, inativo ou senha incorreta');
         await audit(justLocked?'login_bloqueio_acionado':'login_falhou',username,justLocked?'Conta temporariamente bloqueada':'Credenciais inválidas');
         throw bad(401,'Usuário ou senha inválidos.');
@@ -637,7 +643,7 @@ const server=http.createServer(async (req,res)=>{
         const codigo=str(input.codigo,10),chaveMfa='mfa:'+String(user.username).toLowerCase();
         // Limite por conta (não por IP): quem tem a senha não testa códigos espalhando IPs.
         if(auth.contaBloqueada(chaveMfa)) {
-          securityAlerts.record('login_limit');
+          securityAlerts.record('tentativa_barrada');
           await logLoginAttempt(username,'bloqueado','Verificação em duas etapas bloqueada por códigos incorretos');
           throw bad(429,'Muitos códigos incorretos. Aguarde 15 minutos ou peça o desbloqueio ao administrador.');
         }
@@ -646,6 +652,9 @@ const server=http.createServer(async (req,res)=>{
         if(!auth.verifyTotp(user.mfaSecret,codigo,user.id)) {
           auth.fail(username,ipLogin);auth.falhaConta(chaveMfa);
           const travou=auth.contaBloqueada(chaveMfa);
+          if(travou) securityAlerts.record('mfa_trava',{admin:user.role==='admin'});
+          // O código errado também conta na trava usuário + IP (estava livre na checagem acima).
+          if(auth.locked(username,ipLogin)) securityAlerts.record('conta_trava',{admin:user.role==='admin'});
           await logLoginAttempt(username,'falha','Código de verificação em duas etapas incorreto');
           await audit(travou?'mfa_bloqueado':'login_mfa_falhou',username,travou?'Limite de 5 códigos incorretos atingido':'Código incorreto');
           return json(res,401,{error:'Código incorreto ou expirado. Use o código atual do aplicativo.',mfa:true});
@@ -729,7 +738,7 @@ const server=http.createServer(async (req,res)=>{
       if(!senhaCerta) {
         auth.falhaConta(chaveSenha);
         if(auth.contaBloqueada(chaveSenha)) {
-          securityAlerts.record('login_limit');
+          securityAlerts.record('senha_trava',{admin:s.user.role==='admin'});
           await auth.revokeUser(s.user.id);await auth.clearSession(req,res);
           await audit('senha_atual_bloqueio',s.user.username,'Limite de 5 senhas atuais incorretas ao ativar a verificação em duas etapas; sessões encerradas');
           throw badSessao(429,'Muitas tentativas incorretas. Por segurança, sua sessão foi encerrada.');
@@ -744,7 +753,7 @@ const server=http.createServer(async (req,res)=>{
       if(!auth.verifyTotp(atual.mfaPending,str(input.codigo,10),atual.id)) {
         auth.falhaConta(chaveCodigo);
         if(auth.contaBloqueada(chaveCodigo)) {
-          securityAlerts.record('login_limit');
+          securityAlerts.record('mfa_trava',{admin:s.user.role==='admin'});
           await audit('mfa_ativar_bloqueado',s.user.username,'Limite de 5 códigos incorretos na ativação');
         }
         throw bad(400,'Código incorreto. Confira se o horário do celular está automático e use o código atual.');
@@ -773,7 +782,7 @@ const server=http.createServer(async (req,res)=>{
       if(!senhaAtualCerta) {
         auth.falhaConta(chaveSenha);
         if(auth.contaBloqueada(chaveSenha)) {
-          securityAlerts.record('login_limit');
+          securityAlerts.record('senha_trava',{admin:s.user.role==='admin'});
           await auth.revokeUser(s.user.id);await auth.clearSession(req,res);
           await audit('senha_atual_bloqueio',s.user.username,'Limite de 5 senhas atuais incorretas; sessões encerradas');
           throw badSessao(429,'Muitas tentativas incorretas. Por segurança, sua sessão foi encerrada.');
@@ -993,8 +1002,10 @@ const server=http.createServer(async (req,res)=>{
       await D.configuracoes.salvar(empresaId,cfg);
       await audit('config_alterada',admin.username,empresaId?'Agente da empresa '+empresaId:'Agente do site');return json(res,200,{ok:true,config:cfg,companyId:empresaId});
     }
-    throw bad(404,'Rota não encontrada.');
+    throw badRota();
   } catch(err) {
+    // Só alerta (CGNAT: muitos visitantes atrás do mesmo IP); nunca bloqueia nem muda a resposta.
+    if(err.rotaInexistente && peer) securityAlerts.varredura(peer);
     if(!err.status) console.error('Erro interno:',process.env.ATENDE_DEPURAR==='1'?err.stack:err.message);
     if (!res.headersSent) errorResponse(req,res,err.status||500,err.status?err.message:'Erro interno. Consulte o terminal.',err.status?err.motivo:undefined);
     else res.end();
@@ -1018,12 +1029,14 @@ async function start() {
   process.on('exit',()=>unlock());
   for(const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>server.close(()=>{D.encerrar().finally(()=>process.exit(0));}));
   await migrateLegacy();
-  if(securityAlerts.enabled){
-    const alertTimer=setInterval(()=>{void securityAlerts.flush();},60_000);
+  if(securityAlerts.ativo){
+    // Um timer só (unref: não segura o processo); o tick não roda em paralelo consigo mesmo.
+    const alertTimer=setInterval(()=>{void securityAlerts.tick();},60_000);
     alertTimer.unref();
     for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>clearInterval(alertTimer));
-    console.log('Alertas de segurança WhatsApp habilitados (agrupados).');
   }
+  if(WPP && process.env.SECURITY_WHATSAPP_ENABLED==='1') console.log('Alertas de segurança WhatsApp habilitados (agrupados).');
+  console.log(securityAlerts.motivo);
   server.on('error',err=>{console.error('Falha ao iniciar:',err.message);unlock();process.exitCode=1;});
   server.listen(PORT,HOST,()=>{
   console.log('Diretorio de dados: '+DATA);

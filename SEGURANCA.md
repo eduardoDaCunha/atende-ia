@@ -44,7 +44,19 @@ Para ativar, configurar em ambiente privado as variáveis do bloco SECURITY_WHAT
 
 O envio usa somente resumo de contagens fixas, sem IP, URL, usuário, conteúdo de mensagens ou credenciais. Falhas geram aviso genérico no terminal; aceitação pela API não confirma entrega. Reinícios apagam contagens e intervalo. Se o processo cair ou a conexão/API ficar indisponível, este mecanismo não garante aviso: monitoramento externo ainda é necessário. O webhook separado não está instrumentado para estes alertas. Nenhuma mensagem real é enviada pelos testes.
 
-Teste: `node tests/alertas-seguranca.js`.
+Desde os sensores do Telegram (abaixo), as categorias novas de login continuam somando em "login limitado" no WhatsApp (o texto do modelo aprovado não muda); a varredura não vai para o WhatsApp.
+
+## Alertas de segurança pelo Telegram
+
+Desativado por padrão. Liga com `SECURITY_TELEGRAM_ENABLED=1` e usa o mesmo bot dos avisos de chamados (`TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID`); sem o bot válido fica desligado sem erro. A partida registra uma linha (ligado ou desligado), sem valores. Pode funcionar junto com o WhatsApp. Código em `alertas.js`.
+
+- **Mensagem imediata** só quando uma conta com papel admin é travada (senha no login, código da verificação em duas etapas ou senha atual): tipo e hora, **sem o nome da conta** e sem IP. No máximo uma por minuto; as demais entram no resumo.
+- **Resumo** a cada 15 minutos, só se houve evento: uma linha por categoria com contagem (travas de conta, de código e de senha atual, IPs bloqueados por tentar muitos usuários, tentativas durante um bloqueio, logins acima do limite, picos de falhas de login, varreduras, excesso de requisições, sobrecarga e envios grandes demais), com o aviso de que não confirma invasão.
+- **Varredura**: o mesmo visitante gerando muitos 404 de rota inexistente em pouco tempo. Só alerta, **não bloqueia** (vários visitantes podem dividir o mesmo IP, CGNAT). Cada visitante conta no máximo uma vez por janela. A tabela de visitantes é só na memória, com tamanho limitado.
+- Textos puros (sem formatação do Telegram), montados só com rótulos fixos e números: nunca IP, usuário, senha, código, URL pedida ou texto de mensagem. Nada é gravado em disco.
+- Falha do Telegram não afeta as requisições: o terminal mostra só "Alerta de segurança indisponível" e as contagens voltam para o próximo resumo. Reinício apaga contagens. Não substitui monitoramento externo.
+
+Teste: `node tests/alertas-seguranca.js` (envio falso e Telegram falso; nenhuma mensagem real).
 
 `node tests/protecao-requisicoes.js` usa uma cópia temporária com usuários fictícios: testa limites de GET e login, IP encaminhado falsificado, URL e corpo excessivos e ausência de gravações provocadas por esses testes. Não executa uma carga de 10.000 requisições no ambiente real. Não substitui teste de capacidade, pentest ou auditoria completa.
 
