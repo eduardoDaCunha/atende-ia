@@ -343,7 +343,6 @@ const assets={
   '/':['publico','index.html','text/html; charset=utf-8'],
   '/index.html':['publico','index.html','text/html; charset=utf-8'],
   '/favicon.webp':['publico','favicon.webp','image/webp'],
-  '/login-bloqueado-meme.png':['publico','login-bloqueado-meme.png','image/png'],
   '/privacidade':['publico','privacidade.html','text/html; charset=utf-8'],
   '/termos':['publico','termos.html','text/html; charset=utf-8'],
   '/calculadora':['publico','calculadora.html','text/html; charset=utf-8'],
