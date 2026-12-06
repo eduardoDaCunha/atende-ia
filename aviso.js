@@ -116,4 +116,5 @@ function criarAviso(env = process.env) {
   };
 }
 
-module.exports = { criarAviso, montarMensagem, montarContato, configuracao, numeroDo };
+// enviar, limpar e quando: reaproveitados pelos alertas de segurança (alertas.js).
+module.exports = { criarAviso, montarMensagem, montarContato, configuracao, numeroDo, enviar, limpar, quando };
