@@ -68,7 +68,7 @@ function montarResumo(contagens, quandoIso) {
   return semSegredos(['Resumo de segurança dos últimos 15 minutos (não confirma invasão):', ...linhas, `Hora: ${aviso.quando(quandoIso)}`].join('\n'));
 }
 function montarImediata(categoria, quandoIso) {
-  return semSegredos(`Alerta de segurança: uma conta de administrador foi travada por tentativas incorretas (tipo: ${TIPOS_ADMIN[categoria]}). Hora: ${aviso.quando(quandoIso)}.`);
+  return semSegredos(`Alerta de segurança: tentativas incorretas em uma conta de administrador acionaram uma trava temporária (tipo: ${TIPOS_ADMIN[categoria]}). Hora: ${aviso.quando(quandoIso)}.`);
 }
 
 /** whatsapp: o objeto do whatsapp.createSecurityAlerts (ou null). enviar(token, chat, texto): troca nos testes. */

@@ -81,7 +81,7 @@ async function canalTelegram(){
     const s=montar(ENV_TG);
     s.a.record('conta_trava',{admin:true});await microtarefas();
     assert.equal(s.enviados.length,1,'Imediata enviada');
-    assert.match(s.enviados[0],/^Alerta de segurança: uma conta de administrador foi travada por tentativas incorretas \(tipo: senha no login\)\. Hora: .+\.$/);
+    assert.match(s.enviados[0],/^Alerta de segurança: tentativas incorretas em uma conta de administrador acionaram uma trava temporária \(tipo: senha no login\)\. Hora: .+\.$/);
     assert.ok(!/admin\.teste|Admin Fictício/.test(s.enviados[0])&&!IP.test(s.enviados[0]),'Sem nome da conta nem IP');
     s.t+=30_000;s.a.record('mfa_trava',{admin:true});await microtarefas();
     assert.equal(s.enviados.length,1,'Segunda em menos de 1 min não sai na hora');
@@ -218,7 +218,7 @@ async function servidor(){
     assert.equal(await login(A,'errada-5'),429,'Bloqueio do login segue igual');
     let msgs=await mensagens(1);
     assert.equal(msgs.length,1,'Uma mensagem imediata');
-    assert.match(msgs[0],/uma conta de administrador foi travada por tentativas incorretas \(tipo: senha no login\)/);
+    assert.match(msgs[0],/tentativas incorretas em uma conta de administrador acionaram uma trava temporária \(tipo: senha no login\)/);
     assert.ok(!/admin\.teste|Admin Fictício/.test(msgs[0])&&!IP.test(msgs[0]),'Imediata sem conta nem IP');
     // 15 min depois, o próximo evento (outra varredura) dispara o resumo da janela anterior.
     await fs.writeFile(relogio,String(QUINZE+1000));await wait(300);
