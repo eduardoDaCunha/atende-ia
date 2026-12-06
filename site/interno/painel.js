@@ -154,13 +154,8 @@ async function init(){
 // "Voltar ao login" cancela a sessão provisória NO SERVIDOR, não apenas oculta campos.
 function initLogin(){
   const loginForm=$('#login-form'),changeForm=$('#change-form');
-  const blocked=$('#login-blocked'),blockedImage=$('#login-blocked-image');
-  function displayBlocked(visible){
-    if(visible && !blockedImage.getAttribute('src'))blockedImage.src='/login-bloqueado-meme.png';
-    show(blocked,visible);
-  }
-  // Se a imagem falhar, a mensagem de bloqueio continua disponível em texto.
-  blockedImage.addEventListener('error',()=>show(blockedImage,false));
+  const blocked=$('#login-blocked');
+  function displayBlocked(visible){show(blocked,visible);}
   function displayLogin(message='',success=false){
     displayBlocked(false);
     loginForm.reset();changeForm.reset();hidePasswords();
